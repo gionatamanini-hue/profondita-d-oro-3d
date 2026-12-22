@@ -1,0 +1,2151 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Profondità d'Oro 3D — Gioco di Scavo in Miniera</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body, html {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0b0d12; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #f3f4f6;
+    }
+    #game-container { position: fixed; inset: 0; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Crosshair */
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 18px; height: 18px; pointer-events: none; z-index: 10;
+      display: none;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ''; position: absolute; background: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 0 4px rgba(0,0,0,0.9);
+    }
+    #crosshair::before { top: 8px; left: 0; width: 18px; height: 2px; }
+    #crosshair::after { left: 8px; top: 0; width: 2px; height: 18px; }
+
+    /* HUD */
+    #hud {
+      position: fixed; inset: 0; pointer-events: none; z-index: 15; display: none;
+    }
+    .panel {
+      background: rgba(14, 18, 26, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    #stats-panel {
+      position: absolute; top: 16px; left: 16px; padding: 12px 16px; min-width: 230px;
+    }
+    .stat-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 14px; }
+    .stat-row:last-child { margin-bottom: 0; }
+    .money { color: #fbbf24; font-weight: 800; font-size: 18px; text-shadow: 0 0 10px rgba(251,191,36,0.35); }
+    .depth { color: #60a5fa; font-weight: 700; }
+    .bag-bar-bg {
+      width: 100%; height: 7px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; margin-top: 4px;
+    }
+    .bag-bar-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #34d399, #fbbf24, #ef4444);
+      transition: width 0.2s;
+    }
+    #equip-mini {
+      margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.1);
+      font-size: 12px; color: #cbd5e1; line-height: 1.5;
+    }
+
+    #top-right-panel {
+      position: absolute; top: 16px; right: 16px; padding: 10px 14px; text-align: right; font-size: 13px;
+    }
+    .bonus-tag { color: #f472b6; font-weight: 700; }
+
+    /* Target Info */
+    #target-info {
+      position: absolute; top: 22px; left: 50%; transform: translateX(-50%);
+      padding: 8px 18px; text-align: center; display: none; min-width: 240px;
+    }
+    #target-name { font-weight: 700; font-size: 15px; letter-spacing: 0.3px; }
+    #target-sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    #mine-progress-bg {
+      width: 100%; height: 6px; background: rgba(255,255,255,0.14);
+      border-radius: 3px; margin-top: 6px; overflow: hidden; display: none;
+    }
+    #mine-progress-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #f59e0b, #fef08a);
+    }
+
+    /* Interact Prompt */
+    #interact-prompt {
+      position: absolute; bottom: 110px; left: 50%; transform: translateX(-50%);
+      padding: 10px 20px; font-weight: 700; font-size: 15px; color: #fde68a;
+      border-color: rgba(251,191,36,0.5); display: none;
+      animation: pulsePrompt 1.4s infinite ease-in-out;
+    }
+    @keyframes pulsePrompt {
+      0%, 100% { transform: translateX(-50%) scale(1); }
+      50% { transform: translateX(-50%) scale(1.04); }
+    }
+
+    /* Hotbar */
+    #hotbar {
+      position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 8px; padding: 8px 12px;
+    }
+    .hot-slot {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1); min-width: 72px; font-size: 11px;
+    }
+    .hot-slot.active { border-color: #fbbf24; background: rgba(251,191,36,0.14); }
+    .hot-key { font-weight: 800; color: #fbbf24; font-size: 12px; margin-bottom: 2px; }
+    .hot-count { font-weight: 700; color: #e2e8f0; }
+
+    /* Radar */
+    #radar-panel {
+      position: absolute; bottom: 18px; right: 16px; padding: 10px 14px;
+      width: 220px; display: none; font-size: 12px;
+    }
+    #radar-panel h4 { color: #38bdf8; margin-bottom: 6px; font-size: 13px; }
+    #radar-list { color: #cbd5e1; line-height: 1.5; }
+
+    /* Toasts */
+    #toast-container {
+      position: absolute; top: 96px; right: 16px; display: flex; flex-direction: column; gap: 6px;
+      align-items: flex-end; max-width: 320px;
+    }
+    .toast {
+      padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      background: rgba(15, 23, 42, 0.88); border-left: 4px solid #fbbf24;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4); animation: slideIn 0.2s ease-out;
+    }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+
+    /* Overlays (Start, Pause, Market) */
+    .overlay {
+      position: fixed; inset: 0; background: rgba(7, 10, 16, 0.82);
+      backdrop-filter: blur(10px); z-index: 30;
+      display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal {
+      background: linear-gradient(160deg, #161d2b, #0f141e);
+      border: 1px solid rgba(255,255,255,0.14); border-radius: 18px;
+      padding: 28px; max-width: 820px; width: 100%; max-height: 90vh; overflow-y: auto;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
+    h1 {
+      font-size: 32px; font-weight: 900; margin-bottom: 8px;
+      background: linear-gradient(90deg, #fde68a, #f59e0b, #38bdf8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .subtitle { color: #94a3b8; margin-bottom: 20px; font-size: 15px; line-height: 1.5; }
+    .controls-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px; margin-bottom: 22px; background: rgba(255,255,255,0.04); padding: 14px; border-radius: 12px;
+      font-size: 13px; color: #cbd5e1;
+    }
+    .controls-grid b { color: #fbbf24; }
+    .btn {
+      cursor: pointer; border: none; border-radius: 10px; padding: 12px 22px;
+      font-weight: 800; font-size: 15px; transition: transform 0.12s, filter 0.15s;
+    }
+    .btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary { background: linear-gradient(135deg, #f59e0b, #d97706); color: #111827; }
+    .btn-green { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
+    .btn-blue { background: linear-gradient(135deg, #3b82f6, #2563eb); color: #fff; }
+    .btn-ghost { background: rgba(255,255,255,0.1); color: #f3f4f6; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; filter: none; }
+
+    /* Market Modal */
+    #market-modal { display: none; }
+    .market-header {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 16px; padding-bottom: 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 10px 18px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05); color: #cbd5e1; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn.active { background: #f59e0b; color: #111827; border-color: #f59e0b; }
+
+    .sell-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .item-card {
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+    }
+    .item-card-top { display: flex; justify-content: space-between; align-items: center; }
+    .color-dot { width: 18px; height: 11px; border-radius: 1px; display: inline-block; margin-right: 6px; vertical-align: middle; }
+    .shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+    .shop-cat { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #38bdf8; font-weight: 800; }
+    .shop-title { font-size: 16px; font-weight: 800; margin: 2px 0; }
+    .shop-desc { font-size: 12px; color: #94a3b8; line-height: 1.4; }
+    .quality-row { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 14px; color: #cbd5e1; }
+    select {
+      background: #1e293b; color: #f8fafc; border: 1px solid rgba(255,255,255,0.2);
+      padding: 6px 10px; border-radius: 8px; font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+  <div id="crosshair"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div id="stats-panel" class="panel">
+      <div class="stat-row"><span>Soldi</span><span class="money" id="hud-money">€ 0</span></div>
+      <div class="stat-row"><span>Profondità</span><span class="depth" id="hud-depth">0 m (Superficie)</span></div>
+      <div class="stat-row"><span>Zaino</span><span id="hud-bag">0 / 20</span></div>
+      <div class="bag-bar-bg"><div class="bag-bar-fill" id="hud-bag-fill"></div></div>
+      <div id="equip-mini"></div>
+    </div>
+
+    <div id="top-right-panel" class="panel">
+      <div>Richiesta Mercato (+35%): <span class="bonus-tag" id="hud-bonus">-</span></div>
+      <div style="font-size:11px; color:#94a3b8; margin-top:4px;">[ESC] Pausa &bull; [M] Audio: <span id="hud-audio">ON</span></div>
+    </div>
+
+    <div id="target-info" class="panel">
+      <div id="target-name">Roccia</div>
+      <div id="target-sub">Valore: €2</div>
+      <div id="mine-progress-bg"><div id="mine-progress-fill"></div></div>
+    </div>
+
+    <div id="interact-prompt" class="panel">Premi [E] per aprire il Mercato</div>
+
+    <div id="hotbar" class="panel">
+      <div class="hot-slot active"><span class="hot-key">LMB</span><span>Piccone</span></div>
+      <div class="hot-slot"><span class="hot-key">T / RMB</span><span class="hot-count" id="slot-torches">Torce: 4</span></div>
+      <div class="hot-slot"><span class="hot-key">Q</span><span class="hot-count" id="slot-pegs">Picchetti: 4</span></div>
+      <div class="hot-slot"><span class="hot-key">G</span><span class="hot-count" id="slot-dynamite">Dinamite: 0</span></div>
+      <div class="hot-slot" id="slot-winch" style="display:none;"><span class="hot-key">R</span><span>Argano</span></div>
+    </div>
+
+    <div id="radar-panel" class="panel">
+      <h4>Radar Minerali Rari</h4>
+      <div id="radar-list">Nessun minerale raro vicino</div>
+    </div>
+
+    <div id="toast-container"></div>
+  </div>
+
+  <!-- START SCREEN -->
+  <div id="start-screen" class="overlay">
+    <div class="modal" style="max-width:650px;">
+      <h1>Profondità d'Oro 3D</h1>
+      <p class="subtitle">
+        Esplora una vasta miniera 3D, scava liberamente roccia e filoni di minerali preziosi,
+        illumina gli abissi e torna al <b>Mercato in superficie</b> per vendere il bottino e potenziare la tua attrezzatura.
+      </p>
+      <div class="controls-grid">
+        <div><b>W A S D</b>: Muoviti / Scala Picchetto</div>
+        <div><b>Spazio</b>: Salta</div>
+        <div><b>Click Sinistro</b>: Scava (tieni premuto)</div>
+        <div><b>E</b>: Apri Mercato (in superficie)</div>
+        <div><b>T / Click Destro</b>: Piazza Torcia</div>
+        <div><b>Q</b>: Pianta Picchetto da scalata</div>
+        <div><b>G</b>: Lancia Dinamite</div>
+        <div><b>R</b>: Argano di risalita (se comprato)</div>
+      </div>
+      <div class="quality-row">
+        <label for="quality-select">Qualità Grafica:</label>
+        <select id="quality-select">
+          <option value="high" selected>Alta (Ombre morbide + Riflessi)</option>
+          <option value="medium">Media (Più fluida su PC leggeri)</option>
+        </select>
+      </div>
+      <button id="btn-start" class="btn btn-primary" style="width:100%; font-size:17px;">INIZIA A SCAVARE</button>
+    </div>
+  </div>
+
+  <!-- PAUSE SCREEN -->
+  <div id="pause-screen" class="overlay" style="display:none;">
+    <div class="modal" style="max-width:420px; text-align:center;">
+      <h1 style="font-size:26px;">Gioco in Pausa</h1>
+      <p class="subtitle">Premi Riprendi per tornare nella miniera.</p>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button id="btn-resume" class="btn btn-primary">Riprendi</button>
+        <button id="btn-unstuck" class="btn btn-ghost">Torna all'Ingresso Miniera</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MARKET MODAL -->
+  <div id="market-modal" class="overlay">
+    <div class="modal">
+      <div class="market-header">
+        <div>
+          <h1 style="font-size:24px; margin-bottom:2px;">Mercato del Minatore</h1>
+          <div style="font-size:13px; color:#94a3b8;">Vendi rocce e minerali &bull; Richiesta del giorno (+35%): <b id="mkt-bonus" style="color:#f472b6;"></b></div>
+        </div>
+        <div style="display:flex; align-items:center; gap:14px;">
+          <span class="money" id="mkt-money">€ 0</span>
+          <button id="btn-close-market" class="btn btn-ghost">Torna a Scavare</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="sell">Vendi Bottino</button>
+        <button class="tab-btn" data-tab="shop">Negozio Attrezzatura</button>
+      </div>
+
+      <div id="tab-sell">
+        <div id="sell-list" class="sell-list"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div id="sell-empty-msg" style="color:#94a3b8; font-size:14px;"></div>
+          <button id="btn-sell-all" class="btn btn-green">Vendi Tutto (+ €0)</button>
+        </div>
+      </div>
+
+      <div id="tab-shop" style="display:none;">
+        <div id="shop-grid" class="shop-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. DEFINIZIONE BLOCCHI E MINERALI
+    // =========================================================================
+    const BLOCK = {
+      AIR: 0,
+      DIRT: 1,
+      GRASS: 2,
+      STONE: 3,
+      GRANITE: 4,
+      BASALT: 5,
+      BEDROCK: 6,
+      COBBLE: 7,
+      WOOD: 8,
+      COAL: 9,
+      COPPER: 10,
+      IRON: 11,
+      QUARTZ: 12,
+      SILVER: 13,
+      GOLD: 14,
+      AMETHYST: 15,
+      EMERALD: 16,
+      RUBY: 17,
+      DIAMOND: 18,
+      ARCANE: 19
+    };
+
+    const BLOCK_INFO = {
+      [BLOCK.AIR]:     { name: 'Aria', solid: false },
+      [BLOCK.DIRT]:    { name: 'Terriccio', solid: true, hard: 0.45, value: 1, color: '#8b5a2b', tileTop: 0, tileSide: 0, glow: false, sellable: true },
+      [BLOCK.GRASS]:   { name: 'Zolla Erbosa', solid: true, hard: 0.45, value: 1, color: '#4ade80', tileTop: 1, tileSide: 2, glow: false, sellable: true },
+      [BLOCK.STONE]:   { name: 'Roccia Calcarea', solid: true, hard: 0.85, value: 2, color: '#94a3b8', tileTop: 3, tileSide: 3, glow: false, sellable: true },
+      [BLOCK.GRANITE]: { name: 'Granito Scuro', solid: true, hard: 1.7, value: 5, color: '#64748b', tileTop: 4, tileSide: 4, glow: false, sellable: true },
+      [BLOCK.BASALT]:  { name: 'Basalto Profondo', solid: true, hard: 3.0, value: 9, color: '#334155', tileTop: 5, tileSide: 5, glow: false, sellable: true },
+      [BLOCK.BEDROCK]: { name: 'Roccia Madre (Indistruttibile)', solid: true, hard: Infinity, value: 0, color: '#1e293b', tileTop: 6, tileSide: 6, glow: false, sellable: false },
+      [BLOCK.COBBLE]:  { name: 'Pavimentazione Mercato', solid: true, hard: Infinity, value: 0, color: '#cbd5e1', tileTop: 7, tileSide: 7, glow: false, sellable: false },
+      [BLOCK.WOOD]:    { name: 'Trave di Sostegno', solid: true, hard: 0.9, value: 2, color: '#78350f', tileTop: 8, tileSide: 8, glow: false, sellable: false },
+
+      [BLOCK.COAL]:     { name: 'Carbone', solid: true, hard: 0.95, value: 14, color: '#1f2937', tileTop: 9, tileSide: 9, glow: false, sellable: true, mineral: true },
+      [BLOCK.COPPER]:   { name: 'Rame', solid: true, hard: 1.15, value: 24, color: '#ea580c', tileTop: 10, tileSide: 10, glow: false, sellable: true, mineral: true },
+      [BLOCK.IRON]:     { name: 'Ferro', solid: true, hard: 1.45, value: 42, color: '#d1d5db', tileTop: 11, tileSide: 11, glow: false, sellable: true, mineral: true },
+      [BLOCK.QUARTZ]:   { name: 'Quarzo Rosa', solid: true, hard: 1.55, value: 65, color: '#f9a8d4', tileTop: 12, tileSide: 12, glow: true, sellable: true, mineral: true },
+      [BLOCK.SILVER]:   { name: 'Argento', solid: true, hard: 1.85, value: 105, color: '#e2e8f0', tileTop: 13, tileSide: 13, glow: false, sellable: true, mineral: true },
+      [BLOCK.GOLD]:     { name: 'Oro', solid: true, hard: 2.2, value: 185, color: '#fbbf24', tileTop: 14, tileSide: 14, glow: false, sellable: true, mineral: true, rare: true },
+      [BLOCK.AMETHYST]: { name: 'Ametista', solid: true, hard: 2.4, value: 290, color: '#c084fc', tileTop: 15, tileSide: 15, glow: true, sellable: true, mineral: true, rare: true },
+      [BLOCK.EMERALD]:  { name: 'Smeraldo', solid: true, hard: 2.8, value: 450, color: '#34d399', tileTop: 16, tileSide: 16, glow: true, sellable: true, mineral: true, rare: true },
+      [BLOCK.RUBY]:     { name: 'Rubino', solid: true, hard: 3.2, value: 680, color: '#fb7185', tileTop: 17, tileSide: 17, glow: true, sellable: true, mineral: true, rare: true },
+      [BLOCK.DIAMOND]:  { name: 'Diamante', solid: true, hard: 3.8, value: 1100, color: '#38bdf8', tileTop: 18, tileSide: 18, glow: true, sellable: true, mineral: true, rare: true },
+      [BLOCK.ARCANE]:   { name: 'Cristallo Arcano', solid: true, hard: 4.5, value: 1800, color: '#67e8f9', tileTop: 19, tileSide: 19, glow: true, sellable: true, mineral: true, rare: true }
+    };
+
+    const BONUS_CANDIDATES = [BLOCK.COAL, BLOCK.COPPER, BLOCK.IRON, BLOCK.QUARTZ, BLOCK.SILVER, BLOCK.GOLD, BLOCK.AMETHYST, BLOCK.EMERALD, BLOCK.RUBY, BLOCK.DIAMOND];
+
+    // =========================================================================
+    // 2. SISTEMA DI AUDIO PROCEDURALE (WEB AUDIO API)
+    // =========================================================================
+    class AudioSystem {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+      }
+      init() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      }
+      playHit(isHard, isMineral) {
+        if (this.muted || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = isMineral ? 'triangle' : 'square';
+        const baseFreq = isMineral ? 520 + Math.random() * 180 : (isHard ? 140 : 190) + Math.random() * 40;
+        osc.frequency.setValueAtTime(baseFreq, t);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.35, t + 0.08);
+        gain.gain.setValueAtTime(0.11, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        osc.connect(gain); gain.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.09);
+      }
+      playBreak(info) {
+        if (this.muted || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        const bufferSize = this.ctx.sampleRate * 0.14;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass'; filter.frequency.value = 600;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.01, t + 0.14);
+        noise.connect(filter); filter.connect(g); g.connect(this.ctx.destination);
+        noise.start(t);
+
+        if (info.mineral) {
+          const notes = info.rare ? [660, 880, 1180] : [540, 720];
+          notes.forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            const og = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, t + idx * 0.055);
+            og.gain.setValueAtTime(0.1, t + idx * 0.055);
+            og.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.055 + 0.22);
+            osc.connect(og); og.connect(this.ctx.destination);
+            osc.start(t + idx * 0.055); osc.stop(t + idx * 0.055 + 0.23);
+          });
+        }
+      }
+      playStep() {
+        if (this.muted || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(95 + Math.random() * 20, t);
+        osc.frequency.exponentialRampToValueAtTime(45, t + 0.06);
+        g.gain.setValueAtTime(0.05, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.065);
+      }
+      playCoin() {
+        if (this.muted || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        [987.77, 1318.51].forEach((f, i) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, t + i * 0.08);
+          g.gain.setValueAtTime(0.12, t + i * 0.08);
+          g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.08 + 0.28);
+          osc.connect(g); g.connect(this.ctx.destination);
+          osc.start(t + i * 0.08); osc.stop(t + i * 0.08 + 0.3);
+        });
+      }
+      playExplosion() {
+        if (this.muted || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        const bufferSize = this.ctx.sampleRate * 0.65;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass'; filter.frequency.setValueAtTime(420, t);
+        filter.frequency.exponentialRampToValueAtTime(70, t + 0.6);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.45, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+        noise.connect(filter); filter.connect(g); g.connect(this.ctx.destination);
+        noise.start(t);
+      }
+    }
+    const audio = new AudioSystem();
+
+    // =========================================================================
+    // 3. GENERATORE DI TEXTURE PROCEDURALI PBR (ATLANTE 8x4 = 32 TILE da 128px)
+    // =========================================================================
+    function buildTextureAtlas(maxAnisotropy) {
+      const TILE = 128, COLS = 8, ROWS = 4;
+      const W = TILE * COLS, H = TILE * ROWS;
+
+      const diffCanvas = document.createElement('canvas'); diffCanvas.width = W; diffCanvas.height = H;
+      const bumpCanvas = document.createElement('canvas'); bumpCanvas.width = W; bumpCanvas.height = H;
+      const emisCanvas = document.createElement('canvas'); emisCanvas.width = W; emisCanvas.height = H;
+
+      const dCtx = diffCanvas.getContext('2d');
+      const bCtx = bumpCanvas.getContext('2d');
+      const eCtx = emisCanvas.getContext('2d');
+
+      eCtx.fillStyle = '#000000';
+      eCtx.fillRect(0, 0, W, H);
+
+      let seed = 1337;
+      const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+      function drawBaseNoise(ctx, bctx, ox, oy, baseRGB, variance, specks = 320, strata = false) {
+        ctx.fillStyle = `rgb(${baseRGB[0]},${baseRGB[1]},${baseRGB[2]})`;
+        ctx.fillRect(ox, oy, TILE, TILE);
+        bctx.fillStyle = 'rgb(128,128,128)';
+        bctx.fillRect(ox, oy, TILE, TILE);
+
+        if (strata) {
+          for (let y = 0; y < TILE; y += 8) {
+            const d = Math.floor((rand() - 0.5) * variance * 0.7);
+            ctx.fillStyle = `rgba(${Math.max(0,baseRGB[0]+d)},${Math.max(0,baseRGB[1]+d)},${Math.max(0,baseRGB[2]+d)},0.35)`;
+            ctx.fillRect(ox, oy + y, TILE, 4 + Math.floor(rand() * 5));
+            const bv = 128 + d * 2;
+            bctx.fillStyle = `rgba(${bv},${bv},${bv},0.45)`;
+            bctx.fillRect(ox, oy + y, TILE, 4);
+          }
+        }
+        for (let i = 0; i < specks; i++) {
+          const x = ox + Math.floor(rand() * TILE);
+          const y = oy + Math.floor(rand() * TILE);
+          const s = 2 + Math.floor(rand() * 7);
+          const d = Math.floor((rand() - 0.5) * variance * 2);
+          ctx.fillStyle = `rgba(${Math.min(255,Math.max(0,baseRGB[0]+d))},${Math.min(255,Math.max(0,baseRGB[1]+d))},${Math.min(255,Math.max(0,baseRGB[2]+d))},0.55)`;
+          ctx.fillRect(x, y, Math.min(s, ox + TILE - x), Math.min(s, oy + TILE - y));
+          const bv = Math.min(255, Math.max(0, 128 + d * 2.5));
+          bctx.fillStyle = `rgba(${bv},${bv},${bv},0.55)`;
+          bctx.fillRect(x, y, Math.min(s, ox + TILE - x), Math.min(s, oy + TILE - y));
+        }
+        ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(ox + 1, oy + 1, TILE - 2, TILE - 2);
+      }
+
+      // Minerali rappresentati con RETTANGOLI (lingotti/vene e prismi rettangolari)
+      function drawMineralChunks(ox, oy, c1, c2, glowColor = null, crystal = false) {
+        const count = crystal ? 10 : 12;
+        for (let i = 0; i < count; i++) {
+          const cx = ox + 18 + rand() * (TILE - 36);
+          const cy = oy + 18 + rand() * (TILE - 36);
+          const w = crystal ? (9 + rand() * 11) : (13 + rand() * 14);
+          const h = crystal ? (16 + rand() * 14) : (7 + rand() * 7);
+          const angle = (rand() - 0.5) * 0.85;
+
+          // Ombra rettangolare incavata
+          dCtx.save();
+          dCtx.translate(cx + 2, cy + 2);
+          dCtx.rotate(angle);
+          dCtx.fillStyle = 'rgba(0,0,0,0.5)';
+          dCtx.fillRect(-w / 2 - 1.5, -h / 2 - 1.5, w + 3, h + 3);
+          dCtx.restore();
+
+          // Corpo rettangolare del minerale
+          dCtx.save();
+          dCtx.translate(cx, cy);
+          dCtx.rotate(angle);
+          dCtx.fillStyle = c1;
+          dCtx.fillRect(-w / 2, -h / 2, w, h);
+
+          // Riflesso rettangolare interno
+          dCtx.fillStyle = c2;
+          dCtx.fillRect(-w / 2 + 2, -h / 2 + 2, w * 0.58, h * 0.44);
+          dCtx.restore();
+
+          // Bump map rettangolare in rilievo
+          bCtx.save();
+          bCtx.translate(cx, cy);
+          bCtx.rotate(angle);
+          bCtx.fillStyle = '#f2f2f2';
+          bCtx.fillRect(-w / 2, -h / 2, w, h);
+          bCtx.restore();
+
+          // Bagliore rettangolare per i minerali luminescenti
+          if (crystal && glowColor) {
+            eCtx.save();
+            eCtx.translate(cx, cy);
+            eCtx.rotate(angle);
+            eCtx.fillStyle = glowColor;
+            eCtx.fillRect(-w / 2, -h / 2, w, h);
+            eCtx.fillStyle = '#ffffff';
+            eCtx.fillRect(-w / 4, -h / 4, w * 0.42, h * 0.42);
+            eCtx.restore();
+          }
+        }
+      }
+
+      const pos = (idx) => [(idx % COLS) * TILE, Math.floor(idx / COLS) * TILE];
+
+      // 0: Terra
+      { const [ox, oy] = pos(0); drawBaseNoise(dCtx, bCtx, ox, oy, [118, 76, 44], 24, 400); }
+      // 1: Erba Top
+      { const [ox, oy] = pos(1); drawBaseNoise(dCtx, bCtx, ox, oy, [72, 148, 64], 26, 420); }
+      // 2: Erba Side
+      {
+        const [ox, oy] = pos(2);
+        drawBaseNoise(dCtx, bCtx, ox, oy, [118, 76, 44], 24, 340);
+        dCtx.fillStyle = '#489440'; dCtx.fillRect(ox, oy, TILE, 26);
+        for (let x = 0; x < TILE; x += 6) {
+          dCtx.fillStyle = rand() > 0.4 ? '#3d8236' : '#58ad4e';
+          dCtx.fillRect(ox + x, oy + 20, 6, 6 + rand() * 14);
+        }
+      }
+      // 3: Roccia Calcarea
+      { const [ox, oy] = pos(3); drawBaseNoise(dCtx, bCtx, ox, oy, [122, 130, 142], 22, 340, true); }
+      // 4: Granito
+      { const [ox, oy] = pos(4); drawBaseNoise(dCtx, bCtx, ox, oy, [82, 90, 104], 26, 420, true); }
+      // 5: Basalto
+      { const [ox, oy] = pos(5); drawBaseNoise(dCtx, bCtx, ox, oy, [44, 50, 64], 18, 360, true); }
+      // 6: Roccia Madre
+      { const [ox, oy] = pos(6); drawBaseNoise(dCtx, bCtx, ox, oy, [22, 26, 34], 14, 300, true); }
+      // 7: Cobblestone
+      {
+        const [ox, oy] = pos(7);
+        drawBaseNoise(dCtx, bCtx, ox, oy, [148, 156, 168], 18, 220);
+        dCtx.strokeStyle = 'rgba(30,41,59,0.5)'; dCtx.lineWidth = 3;
+        for (let y = 0; y < TILE; y += 32) {
+          dCtx.beginPath(); dCtx.moveTo(ox, oy + y); dCtx.lineTo(ox + TILE, oy + y); dCtx.stroke();
+          const off = (y / 32) % 2 === 0 ? 0 : 24;
+          for (let x = off; x < TILE; x += 48) {
+            dCtx.beginPath(); dCtx.moveTo(ox + x, oy + y); dCtx.lineTo(ox + x, oy + y + 32); dCtx.stroke();
+          }
+        }
+      }
+      // 8: Legno
+      {
+        const [ox, oy] = pos(8);
+        drawBaseNoise(dCtx, bCtx, ox, oy, [120, 68, 32], 16, 180, true);
+        dCtx.strokeStyle = 'rgba(40,20,5,0.45)'; dCtx.lineWidth = 2;
+        for (let x = 16; x < TILE; x += 24) {
+          dCtx.beginPath(); dCtx.moveTo(ox + x, oy); dCtx.lineTo(ox + x, oy + TILE); dCtx.stroke();
+        }
+      }
+
+      // Minerali
+      // 9: Carbone
+      { const [ox, oy] = pos(9); drawBaseNoise(dCtx, bCtx, ox, oy, [112, 120, 132], 20, 300, true); drawMineralChunks(ox, oy, '#111827', '#374151'); }
+      // 10: Rame
+      { const [ox, oy] = pos(10); drawBaseNoise(dCtx, bCtx, ox, oy, [114, 122, 134], 20, 300, true); drawMineralChunks(ox, oy, '#c2410c', '#fb923c'); }
+      // 11: Ferro
+      { const [ox, oy] = pos(11); drawBaseNoise(dCtx, bCtx, ox, oy, [104, 112, 124], 20, 300, true); drawMineralChunks(ox, oy, '#a87d63', '#e5e7eb'); }
+      // 12: Quarzo Rosa (glow)
+      { const [ox, oy] = pos(12); drawBaseNoise(dCtx, bCtx, ox, oy, [98, 102, 118], 20, 300, true); drawMineralChunks(ox, oy, '#f472b6', '#fbcfe8', '#ec4899', true); }
+      // 13: Argento
+      { const [ox, oy] = pos(13); drawBaseNoise(dCtx, bCtx, ox, oy, [84, 92, 106], 20, 300, true); drawMineralChunks(ox, oy, '#94a3b8', '#f8fafc'); }
+      // 14: Oro
+      { const [ox, oy] = pos(14); drawBaseNoise(dCtx, bCtx, ox, oy, [78, 86, 100], 20, 300, true); drawMineralChunks(ox, oy, '#d97706', '#fef08a'); }
+      // 15: Ametista (glow)
+      { const [ox, oy] = pos(15); drawBaseNoise(dCtx, bCtx, ox, oy, [74, 80, 96], 22, 320, true); drawMineralChunks(ox, oy, '#9333ea', '#e9d5ff', '#a855f7', true); }
+      // 16: Smeraldo (glow)
+      { const [ox, oy] = pos(16); drawBaseNoise(dCtx, bCtx, ox, oy, [68, 76, 92], 22, 320, true); drawMineralChunks(ox, oy, '#059669', '#a7f3d0', '#10b981', true); }
+      // 17: Rubino (glow)
+      { const [ox, oy] = pos(17); drawBaseNoise(dCtx, bCtx, ox, oy, [50, 56, 70], 18, 320, true); drawMineralChunks(ox, oy, '#e11d48', '#fecdd3', '#f43f5e', true); }
+      // 18: Diamante (glow)
+      { const [ox, oy] = pos(18); drawBaseNoise(dCtx, bCtx, ox, oy, [44, 50, 64], 18, 320, true); drawMineralChunks(ox, oy, '#0284c7', '#e0f2fe', '#38bdf8', true); }
+      // 19: Cristallo Arcano (glow)
+      { const [ox, oy] = pos(19); drawBaseNoise(dCtx, bCtx, ox, oy, [34, 38, 54], 18, 320, true); drawMineralChunks(ox, oy, '#06b6d4', '#fde047', '#22d3ee', true); }
+
+      const makeTex = (canvas, isColor) => {
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.magFilter = THREE.LinearFilter;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.anisotropy = maxAnisotropy;
+        if (isColor) tex.encoding = THREE.sRGBEncoding;
+        return tex;
+      };
+
+      return {
+        diffuse: makeTex(diffCanvas, true),
+        bump: makeTex(bumpCanvas, false),
+        emissive: makeTex(emisCanvas, true)
+      };
+    }
+
+    function createCrackTexture() {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+      ctx.lineWidth = 3;
+      const lines = [
+        [[64,64],[20,25],[8,10]], [[64,64],[95,22],[118,8]],
+        [[64,64],[110,85],[124,115]], [[64,64],[28,96],[12,120]],
+        [[64,64],[60,18]], [[64,64],[24,68]]
+      ];
+      lines.forEach(pts => {
+        ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.stroke();
+      });
+      return new THREE.CanvasTexture(c);
+    }
+
+    // =========================================================================
+    // 4. MONDO VOXEL, GENERAZIONE CAVERNE E CHUNK MESHING
+    // =========================================================================
+    const MIN_X = -24, MAX_X = 23;
+    const MIN_Y = -60, MAX_Y = 15;
+    const MIN_Z = -24, MAX_Z = 23;
+    const SX = 48, SY = 76, SZ = 48;
+    const CHUNK_SIZE = 16;
+
+    function hash3(x, y, z) {
+      let n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+      return n - Math.floor(n);
+    }
+    function smoothNoise3D(x, y, z) {
+      const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+      const fx = x - ix, fy = y - iy, fz = z - iz;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const uz = fz * fz * (3 - 2 * fz);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const c00 = lerp(hash3(ix, iy, iz), hash3(ix+1, iy, iz), ux);
+      const c10 = lerp(hash3(ix, iy+1, iz), hash3(ix+1, iy+1, iz), ux);
+      const c01 = lerp(hash3(ix, iy, iz+1), hash3(ix+1, iy, iz+1), ux);
+      const c11 = lerp(hash3(ix, iy+1, iz+1), hash3(ix+1, iy+1, iz+1), ux);
+      return lerp(lerp(c00, c10, uy), lerp(c01, c11, uy), uz);
+    }
+
+    class World {
+      constructor(scene, materials) {
+        this.scene = scene;
+        this.matOpaque = materials.opaque;
+        this.matGlow = materials.glow;
+        this.data = new Uint8Array(SX * SY * SZ);
+        this.chunks = new Map();
+        this.dirtyChunks = new Set();
+        this.generate();
+        this.buildAllChunks();
+      }
+
+      inBounds(x, y, z) {
+        return x >= MIN_X && x <= MAX_X && y >= MIN_Y && y <= MAX_Y && z >= MIN_Z && z <= MAX_Z;
+      }
+
+      idx(x, y, z) {
+        return (x - MIN_X) + (z - MIN_Z) * SX + (y - MIN_Y) * SX * SZ;
+      }
+
+      getBlock(x, y, z) {
+        if (y > MAX_Y) return BLOCK.AIR;
+        if (!this.inBounds(x, y, z)) return BLOCK.BEDROCK;
+        return this.data[this.idx(x, y, z)];
+      }
+
+      setBlock(x, y, z, type, markDirty = true) {
+        if (!this.inBounds(x, y, z)) return;
+        this.data[this.idx(x, y, z)] = type;
+        if (markDirty) this.markBlockAreaDirty(x, y, z);
+      }
+
+      markBlockAreaDirty(x, y, z) {
+        const offsets = [[0,0,0],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+        for (const [dx, dy, dz] of offsets) {
+          const nx = x + dx, ny = y + dy, nz = z + dz;
+          if (!this.inBounds(nx, ny, nz)) continue;
+          const cx = Math.floor((nx - MIN_X) / CHUNK_SIZE);
+          const cy = Math.floor((ny - MIN_Y) / CHUNK_SIZE);
+          const cz = Math.floor((nz - MIN_Z) / CHUNK_SIZE);
+          this.dirtyChunks.add(`${cx},${cy},${cz}`);
+        }
+      }
+
+      generate() {
+        for (let x = MIN_X; x <= MAX_X; x++) {
+          for (let z = MIN_Z; z <= MAX_Z; z++) {
+            const dx = Math.max(0, Math.abs(x) - 11);
+            const dz = z > 15 ? (z - 15) : (z < -12 ? (-12 - z) : 0);
+            const distEdge = Math.hypot(dx, dz);
+            const hillNoise = smoothNoise3D(x * 0.08, 0, z * 0.08) * 6.5;
+            let surfY = distEdge > 0 ? Math.min(11, Math.floor(distEdge * 0.72 + hillNoise * Math.min(1, distEdge / 8))) : 0;
+
+            if (x >= -7 && x <= 7 && z >= 2 && z <= 17) surfY = 0;
+
+            for (let y = MIN_Y; y <= MAX_Y; y++) {
+              let b = BLOCK.AIR;
+              if (y === MIN_Y || x === MIN_X || x === MAX_X || z === MIN_Z || z === MAX_Z) {
+                if (y <= surfY) b = BLOCK.BEDROCK;
+              } else if (y === surfY) {
+                b = (x >= -5 && x <= 5 && z >= 0 && z <= 15) ? BLOCK.COBBLE : BLOCK.GRASS;
+              } else if (y < surfY && y >= surfY - 3) {
+                b = BLOCK.DIRT;
+              } else if (y < surfY - 3) {
+                if (y > -22) b = BLOCK.STONE;
+                else if (y > -42) b = (smoothNoise3D(x*0.18, y*0.18, z*0.18) > 0.72) ? BLOCK.STONE : BLOCK.GRANITE;
+                else b = (smoothNoise3D(x*0.18, y*0.18, z*0.18) > 0.75) ? BLOCK.GRANITE : BLOCK.BASALT;
+              }
+
+              if (x >= -5 && x <= 5 && z >= 5 && z <= 15 && y === -1) b = BLOCK.BEDROCK;
+              this.setBlock(x, y, z, b, false);
+            }
+          }
+        }
+
+        for (let x = MIN_X + 2; x <= MAX_X - 2; x++) {
+          for (let z = MIN_Z + 2; z <= MAX_Z - 2; z++) {
+            for (let y = MIN_Y + 3; y <= -7; y++) {
+              const n1 = smoothNoise3D(x * 0.11 + 5, y * 0.13 + 2, z * 0.11 + 8);
+              const n2 = smoothNoise3D(x * 0.21 + 31, y * 0.21, z * 0.21 + 17);
+              if (n1 > 0.67 && n2 > 0.42) {
+                this.setBlock(x, y, z, BLOCK.AIR, false);
+              }
+            }
+          }
+        }
+
+        const veinRules = [
+          { type: BLOCK.COAL,     minY: -28, maxY: -1,  count: 85, size: 5 },
+          { type: BLOCK.COPPER,   minY: -34, maxY: -3,  count: 75, size: 4 },
+          { type: BLOCK.IRON,     minY: -44, maxY: -7,  count: 68, size: 4 },
+          { type: BLOCK.QUARTZ,   minY: -46, maxY: -9,  count: 50, size: 4 },
+          { type: BLOCK.SILVER,   minY: -52, maxY: -15, count: 48, size: 3 },
+          { type: BLOCK.GOLD,     minY: -56, maxY: -20, count: 42, size: 3 },
+          { type: BLOCK.AMETHYST, minY: -58, maxY: -25, count: 34, size: 3 },
+          { type: BLOCK.EMERALD,  minY: -59, maxY: -30, count: 28, size: 3 },
+          { type: BLOCK.RUBY,     minY: -59, maxY: -36, count: 24, size: 2 },
+          { type: BLOCK.DIAMOND,  minY: -59, maxY: -42, count: 20, size: 2 },
+          { type: BLOCK.ARCANE,   minY: -59, maxY: -49, count: 14, size: 2 }
+        ];
+
+        for (const rule of veinRules) {
+          for (let i = 0; i < rule.count; i++) {
+            let vx = MIN_X + 2 + Math.floor(Math.random() * (SX - 4));
+            let vz = MIN_Z + 2 + Math.floor(Math.random() * (SZ - 4));
+            let vy = rule.minY + Math.floor(Math.random() * (rule.maxY - rule.minY + 1));
+            for (let s = 0; s < rule.size; s++) {
+              const cur = this.getBlock(vx, vy, vz);
+              if (cur === BLOCK.STONE || cur === BLOCK.GRANITE || cur === BLOCK.BASALT || cur === BLOCK.DIRT) {
+                this.setBlock(vx, vy, vz, rule.type, false);
+              }
+              vx += Math.floor(Math.random() * 3) - 1;
+              vy += Math.floor(Math.random() * 3) - 1;
+              vz += Math.floor(Math.random() * 3) - 1;
+            }
+          }
+        }
+
+        for (let step = 0; step <= 11; step++) {
+          const z = -step;
+          const floorY = -Math.floor(step * 0.85);
+          for (let x = -2; x <= 2; x++) {
+            for (let y = floorY + 1; y <= floorY + 4; y++) {
+              if (y <= 10) this.setBlock(x, y, z, BLOCK.AIR, false);
+            }
+            if (this.getBlock(x, floorY, z) === BLOCK.AIR) {
+              this.setBlock(x, floorY, z, BLOCK.STONE, false);
+            }
+          }
+          if (step % 4 === 1 && step < 10) {
+            for (let y = floorY + 1; y <= floorY + 3; y++) {
+              this.setBlock(-2, y, z, BLOCK.WOOD, false);
+              this.setBlock(2, y, z, BLOCK.WOOD, false);
+            }
+            for (let x = -2; x <= 2; x++) this.setBlock(x, floorY + 4, z, BLOCK.WOOD, false);
+          }
+        }
+
+        for (let x = -5; x <= 5; x++) {
+          for (let z = -19; z <= -11; z++) {
+            for (let y = -12; y <= -7; y++) {
+              const dist = Math.hypot(x / 5, (z + 15) / 4, (y + 10) / 3);
+              if (dist < 1.05) this.setBlock(x, y, z, BLOCK.AIR, false);
+            }
+          }
+        }
+        for (let x = -4; x <= 4; x++) {
+          for (let z = -18; z <= -12; z++) {
+            if (this.getBlock(x, -12, z) === BLOCK.AIR) this.setBlock(x, -12, z, BLOCK.STONE, false);
+          }
+        }
+        const starterOres = [
+          [-4,-10,-14, BLOCK.COAL], [-4,-9,-14, BLOCK.COAL],
+          [4,-10,-15, BLOCK.COPPER], [4,-10,-16, BLOCK.COPPER],
+          [-2,-10,-19, BLOCK.IRON], [-1,-10,-19, BLOCK.IRON],
+          [2,-9,-19, BLOCK.QUARTZ], [3,-9,-18, BLOCK.GOLD]
+        ];
+        for (const [ox, oy, oz, t] of starterOres) this.setBlock(ox, oy, oz, t, false);
+      }
+
+      buildAllChunks() {
+        const ncx = Math.ceil(SX / CHUNK_SIZE);
+        const ncy = Math.ceil(SY / CHUNK_SIZE);
+        const ncz = Math.ceil(SZ / CHUNK_SIZE);
+        for (let cx = 0; cx < ncx; cx++) {
+          for (let cy = 0; cy < ncy; cy++) {
+            for (let cz = 0; cz < ncz; cz++) {
+              this.rebuildChunk(cx, cy, cz);
+            }
+          }
+        }
+      }
+
+      updateDirtyChunks() {
+        if (this.dirtyChunks.size === 0) return;
+        for (const key of this.dirtyChunks) {
+          const [cx, cy, cz] = key.split(',').map(Number);
+          this.rebuildChunk(cx, cy, cz);
+        }
+        this.dirtyChunks.clear();
+      }
+
+      rebuildChunk(cx, cy, cz) {
+        const key = `${cx},${cy},${cz}`;
+        const existing = this.chunks.get(key);
+        if (existing) {
+          if (existing.opaque) { this.scene.remove(existing.opaque); existing.opaque.geometry.dispose(); }
+          if (existing.glow) { this.scene.remove(existing.glow); existing.glow.geometry.dispose(); }
+        }
+
+        const startX = MIN_X + cx * CHUNK_SIZE;
+        const startY = MIN_Y + cy * CHUNK_SIZE;
+        const startZ = MIN_Z + cz * CHUNK_SIZE;
+        const endX = Math.min(MAX_X, startX + CHUNK_SIZE - 1);
+        const endY = Math.min(MAX_Y, startY + CHUNK_SIZE - 1);
+        const endZ = Math.min(MAX_Z, startZ + CHUNK_SIZE - 1);
+
+        const buffers = {
+          opaque: { pos: [], norm: [], uv: [], col: [], idx: [] },
+          glow:   { pos: [], norm: [], uv: [], col: [], idx: [] }
+        };
+
+        const isSolidAt = (x, y, z) => {
+          const b = this.getBlock(x, y, z);
+          return b !== BLOCK.AIR;
+        };
+
+        const FACES = [
+          { dir: [0, 1, 0], shade: 1.0, corners: [[0,1,1], [1,1,1], [1,1,0], [0,1,0]], aoAxes: [[1,0,0], [0,0,1]] },
+          { dir: [0, -1, 0], shade: 0.70, corners: [[0,0,0], [1,0,0], [1,0,1], [0,0,1]], aoAxes: [[1,0,0], [0,0,1]] },
+          { dir: [1, 0, 0], shade: 0.88, corners: [[1,0,1], [1,0,0], [1,1,0], [1,1,1]], aoAxes: [[0,1,0], [0,0,1]] },
+          { dir: [-1, 0, 0], shade: 0.88, corners: [[0,0,0], [0,0,1], [0,1,1], [0,1,0]], aoAxes: [[0,1,0], [0,0,1]] },
+          { dir: [0, 0, 1], shade: 0.82, corners: [[0,0,1], [1,0,1], [1,1,1], [0,1,1]], aoAxes: [[1,0,0], [0,1,0]] },
+          { dir: [0, 0, -1], shade: 0.82, corners: [[1,0,0], [0,0,0], [0,1,0], [1,1,0]], aoAxes: [[1,0,0], [0,1,0]] }
+        ];
+
+        const aoCurve = [0.42, 0.66, 0.84, 1.0];
+        const PAD = 0.002;
+
+        for (let y = startY; y <= endY; y++) {
+          for (let z = startZ; z <= endZ; z++) {
+            for (let x = startX; x <= endX; x++) {
+              const b = this.getBlock(x, y, z);
+              if (b === BLOCK.AIR) continue;
+              const info = BLOCK_INFO[b];
+              const buf = info.glow ? buffers.glow : buffers.opaque;
+
+              for (let f = 0; f < 6; f++) {
+                const face = FACES[f];
+                const nx = x + face.dir[0], ny = y + face.dir[1], nz = z + face.dir[2];
+                if (isSolidAt(nx, ny, nz)) continue;
+
+                const tileIdx = (f === 0) ? info.tileTop : info.tileSide;
+                const col = tileIdx % 8;
+                const row = Math.floor(tileIdx / 8);
+                const u0 = col / 8 + PAD, u1 = (col + 1) / 8 - PAD;
+                const v1 = 1 - row / 4 - PAD, v0 = 1 - (row + 1) / 4 + PAD;
+                const uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+
+                const baseVert = buf.pos.length / 3;
+                const aos = [];
+
+                for (let c = 0; c < 4; c++) {
+                  const [cxo, cyo, czo] = face.corners[c];
+                  buf.pos.push(x + cxo, y + cyo, z + czo);
+                  buf.norm.push(face.dir[0], face.dir[1], face.dir[2]);
+                  buf.uv.push(uvs[c][0], uvs[c][1]);
+
+                  const sx = cxo === 0 ? -1 : 1;
+                  const sy = cyo === 0 ? -1 : 1;
+                  const sz = czo === 0 ? -1 : 1;
+                  const ax1 = face.aoAxes[0], ax2 = face.aoAxes[1];
+                  const d1x = ax1[0] * sx, d1y = ax1[1] * sy, d1z = ax1[2] * sz;
+                  const d2x = ax2[0] * sx, d2y = ax2[1] * sy, d2z = ax2[2] * sz;
+
+                  const s1 = isSolidAt(nx + d1x, ny + d1y, nz + d1z) ? 1 : 0;
+                  const s2 = isSolidAt(nx + d2x, ny + d2y, nz + d2z) ? 1 : 0;
+                  const cr = isSolidAt(nx + d1x + d2x, ny + d1y + d2y, nz + d1z + d2z) ? 1 : 0;
+                  const aoVal = (s1 && s2) ? 0 : (3 - (s1 + s2 + cr));
+                  aos.push(aoVal);
+
+                  const light = aoCurve[aoVal] * face.shade;
+                  buf.col.push(light, light, light);
+                }
+
+                if (aos[0] + aos[2] > aos[1] + aos[3]) {
+                  buf.idx.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
+                } else {
+                  buf.idx.push(baseVert + 1, baseVert + 2, baseVert + 3, baseVert + 1, baseVert + 3, baseVert);
+                }
+              }
+            }
+          }
+        }
+
+        const makeMesh = (b, mat) => {
+          if (b.pos.length === 0) return null;
+          const geom = new THREE.BufferGeometry();
+          geom.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+          geom.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+          geom.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+          geom.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+          geom.setIndex(b.idx);
+          geom.computeBoundingSphere();
+          const mesh = new THREE.Mesh(geom, mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          this.scene.add(mesh);
+          return mesh;
+        };
+
+        this.chunks.set(key, {
+          opaque: makeMesh(buffers.opaque, this.matOpaque),
+          glow: makeMesh(buffers.glow, this.matGlow)
+        });
+      }
+
+      raycast(origin, dir, maxDist = 4.6) {
+        let x = Math.floor(origin.x);
+        let y = Math.floor(origin.y);
+        let z = Math.floor(origin.z);
+
+        const stepX = dir.x > 0 ? 1 : -1;
+        const stepY = dir.y > 0 ? 1 : -1;
+        const stepZ = dir.z > 0 ? 1 : -1;
+
+        const tDeltaX = dir.x !== 0 ? Math.abs(1 / dir.x) : 1e9;
+        const tDeltaY = dir.y !== 0 ? Math.abs(1 / dir.y) : 1e9;
+        const tDeltaZ = dir.z !== 0 ? Math.abs(1 / dir.z) : 1e9;
+
+        let tMaxX = dir.x !== 0 ? ((dir.x > 0 ? (x + 1 - origin.x) : (origin.x - x)) * tDeltaX) : 1e9;
+        let tMaxY = dir.y !== 0 ? ((dir.y > 0 ? (y + 1 - origin.y) : (origin.y - y)) * tDeltaY) : 1e9;
+        let tMaxZ = dir.z !== 0 ? ((dir.z > 0 ? (z + 1 - origin.z) : (origin.z - z)) * tDeltaZ) : 1e9;
+
+        let nx = 0, ny = 0, nz = 0;
+        let dist = 0;
+
+        while (dist <= maxDist) {
+          const b = this.getBlock(x, y, z);
+          if (b !== BLOCK.AIR) {
+            return { x, y, z, block: b, normal: [nx, ny, nz], dist };
+          }
+          if (tMaxX < tMaxY) {
+            if (tMaxX < tMaxZ) {
+              dist = tMaxX; tMaxX += tDeltaX; x += stepX; nx = -stepX; ny = 0; nz = 0;
+            } else {
+              dist = tMaxZ; tMaxZ += tDeltaZ; z += stepZ; nx = 0; ny = 0; nz = -stepZ;
+            }
+          } else {
+            if (tMaxY < tMaxZ) {
+              dist = tMaxY; tMaxY += tDeltaY; y += stepY; nx = 0; ny = -stepY; nz = 0;
+            } else {
+              dist = tMaxZ; tMaxZ += tDeltaZ; z += stepZ; nx = 0; ny = 0; nz = -stepZ;
+            }
+          }
+        }
+        return null;
+      }
+    }
+
+    // =========================================================================
+    // 5. SCENARIO SUPERFICIE: MERCATO, GRU MINIERA, ALBERI, CIELO
+    // =========================================================================
+    function buildSurfaceCamp(scene, world) {
+      const group = new THREE.Group();
+
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b3e1b, roughness: 0.85 });
+      const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x43250e, roughness: 0.9 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2, emissive: 0x442200 });
+      const gemMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.2, roughness: 0.1, emissive: 0x0ea5e9, emissiveIntensity: 0.6 });
+
+      // --- MERCATO IN SUPERFICIE ---
+      const market = new THREE.Group();
+      market.position.set(0, 1, 11.5);
+
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.1, 1.3), woodMat);
+      counter.position.set(0, 0.55, -0.8);
+      counter.castShadow = true; counter.receiveShadow = true;
+      market.add(counter);
+
+      const counterTop = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.14, 1.5), darkWoodMat);
+      counterTop.position.set(0, 1.15, -0.8);
+      counterTop.castShadow = true;
+      market.add(counterTop);
+
+      [[-2.4, -0.8], [2.4, -0.8], [-2.4, 1.8], [2.4, 1.8]].forEach(([px, pz]) => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.2, 0.24), darkWoodMat);
+        post.position.set(px, 1.6, pz);
+        post.castShadow = true;
+        market.add(post);
+      });
+
+      const stripeColors = [0xb91c1c, 0xfef3c7];
+      for (let i = 0; i < 6; i++) {
+        const stripe = new THREE.Mesh(
+          new THREE.BoxGeometry(0.95, 0.15, 3.4),
+          new THREE.MeshStandardMaterial({ color: stripeColors[i % 2], roughness: 0.7 })
+        );
+        stripe.position.set(-2.37 + i * 0.95, 3.25, 0.4);
+        stripe.rotation.x = 0.14;
+        stripe.castShadow = true;
+        market.add(stripe);
+      }
+
+      const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 128;
+      const sctx = signCanvas.getContext('2d');
+      sctx.fillStyle = '#451a03'; sctx.fillRect(0, 0, 512, 128);
+      sctx.strokeStyle = '#fbbf24'; sctx.lineWidth = 8; sctx.strokeRect(8, 8, 496, 112);
+      sctx.fillStyle = '#fde68a'; sctx.font = 'bold 58px sans-serif'; sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
+      sctx.fillText('MERCATO', 256, 66);
+      const signTex = new THREE.CanvasTexture(signCanvas); signTex.encoding = THREE.sRGBEncoding;
+      const signMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 0.8, 0.12),
+        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 })
+      );
+      signMesh.position.set(0, 3.7, -1.0);
+      market.add(signMesh);
+
+      const ingot = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.2, 0.25), goldMat);
+      ingot.position.set(-1.3, 1.32, -0.8); ingot.rotation.y = 0.3;
+      market.add(ingot);
+
+      // Cristallo rettangolare esposto sul banco
+      const displayGem = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 0.24), gemMat);
+      displayGem.position.set(1.2, 1.5, -0.8);
+      market.add(displayGem);
+
+      const mktLight = new THREE.PointLight(0xffaa44, 1.4, 12);
+      mktLight.position.set(0, 2.7, -1.2);
+      market.add(mktLight);
+
+      const npc = new THREE.Group();
+      npc.position.set(0, 0, 0.4);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.9, 0.4), new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.8 }));
+      body.position.y = 1.05; body.castShadow = true; npc.add(body);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.7 }));
+      head.position.y = 1.75; head.castShadow = true; npc.add(head);
+      const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.2, 8), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 }));
+      hat.position.y = 2.02; npc.add(hat);
+      const beard = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, 0.14), new THREE.MeshStandardMaterial({ color: 0xd6d3d1 }));
+      beard.position.set(0, 1.6, -0.22); npc.add(beard);
+      market.add(npc);
+
+      group.add(market);
+
+      // --- ARCO INGRESSO MINIERA ---
+      const gate = new THREE.Group();
+      gate.position.set(0, 1, -0.5);
+      [-2.3, 2.3].forEach(gx => {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.6, 0.32), darkWoodMat);
+        pillar.position.set(gx, 1.8, 0); pillar.castShadow = true; gate.add(pillar);
+      });
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.35, 0.35), darkWoodMat);
+      beam.position.set(0, 3.6, 0); beam.castShadow = true; gate.add(beam);
+
+      const lanternMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xff8c00, emissiveIntensity: 1.5 });
+      const lanternPositions = [
+        [-2.0, 2.8, -0.5], [2.0, 2.8, -0.5],
+        [-1.8, -1.2, -4.5], [1.8, -4.0, -8.5], [0, -7.2, -14.5]
+      ];
+      lanternPositions.forEach(([lx, ly, lz]) => {
+        const lMesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.24), lanternMat);
+        lMesh.position.set(lx, ly, lz);
+        group.add(lMesh);
+        const pl = new THREE.PointLight(0xff9933, 1.25, 11);
+        pl.position.set(lx, ly - 0.1, lz);
+        group.add(pl);
+      });
+
+      group.add(gate);
+
+      // --- ALBERI DI PINO ---
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
+      for (let i = 0; i < 28; i++) {
+        const tx = -20 + Math.floor(Math.random() * 40);
+        const tz = -20 + Math.floor(Math.random() * 40);
+        if (Math.abs(tx) < 10 && tz > -8 && tz < 17) continue;
+        let ty = MAX_Y;
+        while (ty > 0 && world.getBlock(tx, ty, tz) === BLOCK.AIR) ty--;
+        if (world.getBlock(tx, ty, tz) !== BLOCK.GRASS) continue;
+
+        const tree = new THREE.Group();
+        tree.position.set(tx + 0.5, ty + 1, tz + 0.5);
+        const h = 1.6 + Math.random() * 1.2;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, h, 6), trunkMat);
+        trunk.position.y = h / 2; trunk.castShadow = true; tree.add(trunk);
+
+        for (let tier = 0; tier < 3; tier++) {
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(1.3 - tier * 0.3, 1.6 - tier * 0.2, 7), leafMat);
+          cone.position.y = h + 0.5 + tier * 0.9;
+          cone.castShadow = true; cone.receiveShadow = true;
+          tree.add(cone);
+        }
+        group.add(tree);
+      }
+
+      const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.85 });
+      for (let i = 0; i < 12; i++) {
+        const cloud = new THREE.Mesh(new THREE.BoxGeometry(5 + Math.random()*6, 1.2, 3 + Math.random()*4), cloudMat);
+        cloud.position.set(-55 + Math.random()*110, 28 + Math.random()*12, -55 + Math.random()*110);
+        group.add(cloud);
+      }
+
+      scene.add(group);
+      return { displayGem, npc, marketPos: new THREE.Vector3(0, 1.5, 10.5) };
+    }
+
+    // =========================================================================
+    // 6. EQUIPAGGIAMENTO E NEGOZIO
+    // =========================================================================
+    const PICKAXES = [
+      { name: 'Piccone di Ferro',        speed: 1.0,  cost: 0,    headColor: 0x94a3b8, glow: 0x000000, desc: 'Affidabile piccone iniziale.' },
+      { name: 'Piccone d\'Acciaio',      speed: 1.65, cost: 110,  headColor: 0xe2e8f0, glow: 0x000000, desc: '+65% velocità di scavo.' },
+      { name: 'Piccone al Tungsteno',    speed: 2.5,  cost: 420,  headColor: 0x475569, glow: 0x38bdf8, desc: '+150% velocità, ottimo sul Granito.' },
+      { name: 'Piccone di Diamante',     speed: 3.8,  cost: 1350, headColor: 0x38bdf8, glow: 0x0284c7, desc: '+280% velocità, taglia il Basalto.' },
+      { name: 'Piccone al Plasma',       speed: 6.2,  cost: 3800, headColor: 0xf43f5e, glow: 0xfb7185, desc: 'Velocità estrema su ogni minerale!' }
+    ];
+
+    const HEADLAMPS = [
+      { name: 'Lanterna Debole',     range: 10, intensity: 0.75, angle: 0.65, cost: 0,    desc: 'Luce base a corto raggio.' },
+      { name: 'Frontalino LED',      range: 20, intensity: 1.55, angle: 0.78, cost: 75,   desc: 'Fascio LED luminoso per le gallerie.' },
+      { name: 'Frontalino Alogeno',  range: 32, intensity: 2.35, angle: 0.90, cost: 280,  desc: 'Illumina ampie caverne profonde.' },
+      { name: 'Faro Xenon Pro',      range: 48, intensity: 3.3,  angle: 1.02, cost: 950,  desc: 'Potenza massima: vedi ogni cristallo!' }
+    ];
+
+    const HELMETS = [
+      { name: 'Nessun Casco',         bonusSpeed: 1.0, luck: 0,    radar: false, cost: 0,    desc: 'Testa scoperta.' },
+      { name: 'Casco Protettivo',     bonusSpeed: 1.15, luck: 0.05, radar: false, cost: 95,   desc: '+15% scavo e +5% doppi minerali.' },
+      { name: 'Casco Rinforzato',     bonusSpeed: 1.32, luck: 0.18, radar: false, cost: 380,  desc: '+32% scavo e +18% doppi minerali.' },
+      { name: 'Casco Tech Scanner',   bonusSpeed: 1.5,  luck: 0.30, radar: true,  cost: 1150, desc: 'Attiva il Radar Minerali Rari!' }
+    ];
+
+    const BACKPACKS = [
+      { name: 'Zaino Base',          cap: 20,  cost: 0,    desc: 'Contiene 20 blocchi.' },
+      { name: 'Zaino Esploratore',   cap: 45,  cost: 85,   desc: 'Contiene 45 blocchi.' },
+      { name: 'Zaino Rinforzato',    cap: 95,  cost: 310,  desc: 'Contiene 95 blocchi.' },
+      { name: 'Zaino Dimensionale',  cap: 220, cost: 1050, desc: 'Contiene 220 blocchi!' }
+    ];
+
+    // =========================================================================
+    // 7. INIZIALIZZAZIONE SCENA THREE.JS & STATO GIOCO
+    // =========================================================================
+    const container = document.getElementById('game-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.FogExp2(0x87ceeb, 0.008);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 160);
+    scene.add(camera);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    container.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f2e1d, 0.72);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff3d6, 1.35);
+    sunLight.position.set(28, 45, 22);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 110;
+    const d = 32;
+    sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    const headlampLight = new THREE.SpotLight(0xfff8e7, 0.75, 10, 0.65, 0.55, 1.3);
+    headlampLight.position.set(0, 0.14, 0.05);
+    headlampLight.target.position.set(0, -0.05, -10);
+    camera.add(headlampLight);
+    camera.add(headlampLight.target);
+
+    const personalGlow = new THREE.PointLight(0x93c5fd, 0.38, 4.5);
+    camera.add(personalGlow);
+
+    const atlas = buildTextureAtlas(renderer.capabilities.getMaxAnisotropy());
+    const matOpaque = new THREE.MeshStandardMaterial({
+      map: atlas.diffuse,
+      bumpMap: atlas.bump,
+      bumpScale: 0.05,
+      roughness: 0.86,
+      metalness: 0.08,
+      vertexColors: true
+    });
+    const matGlow = new THREE.MeshStandardMaterial({
+      map: atlas.diffuse,
+      bumpMap: atlas.bump,
+      bumpScale: 0.04,
+      emissiveMap: atlas.emissive,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 1.05,
+      roughness: 0.25,
+      metalness: 0.35,
+      vertexColors: true
+    });
+
+    const world = new World(scene, { opaque: matOpaque, glow: matGlow });
+    const camp = buildSurfaceCamp(scene, world);
+
+    const highlightBox = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.006, 1.006, 1.006)),
+      new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 })
+    );
+    highlightBox.visible = false;
+    scene.add(highlightBox);
+
+    const crackMat = new THREE.MeshBasicMaterial({
+      map: createCrackTexture(), transparent: true, opacity: 0, depthWrite: false
+    });
+    const crackBox = new THREE.Mesh(new THREE.BoxGeometry(1.012, 1.012, 1.012), crackMat);
+    crackBox.visible = false;
+    scene.add(crackBox);
+
+    const pickGroup = new THREE.Group();
+    const handleMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.02, 0.024, 0.52, 8),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
+    );
+    handleMesh.position.y = -0.1;
+    pickGroup.add(handleMesh);
+
+    const pickHeadMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.25 });
+    const headCenter = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.09), pickHeadMat);
+    headCenter.position.y = 0.16;
+    pickGroup.add(headCenter);
+
+    const blade1 = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.2, 4), pickHeadMat);
+    blade1.rotation.x = Math.PI / 2; blade1.position.set(0, 0.16, 0.13);
+    pickGroup.add(blade1);
+
+    const blade2 = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.18, 4), pickHeadMat);
+    blade2.rotation.x = -Math.PI / 2; blade2.position.set(0, 0.16, -0.12);
+    pickGroup.add(blade2);
+
+    pickGroup.position.set(0.36, -0.32, -0.52);
+    pickGroup.rotation.set(0.25, -0.35, 0.12);
+    camera.add(pickGroup);
+
+    const state = {
+      playing: false,
+      marketOpen: false,
+      money: 0,
+      inventory: {},
+      pickaxeLvl: 0,
+      headlampLvl: 0,
+      helmetLvl: 0,
+      backpackLvl: 0,
+      torches: 4,
+      pegs: 4,
+      dynamite: 1,
+      hasJetBoots: false,
+      hasWinch: false,
+      bonusBlock: BONUS_CANDIDATES[Math.floor(Math.random() * BONUS_CANDIDATES.length)],
+      pos: new THREE.Vector3(0.5, 1.05, 4.0),
+      vel: new THREE.Vector3(0, 0, 0),
+      yaw: 0,
+      pitch: -0.12,
+      onGround: false,
+      jumpsLeft: 1,
+      stepTimer: 0,
+      mining: false,
+      target: null,
+      mineTargetKey: null,
+      mineProgress: 0,
+      swingPhase: 0,
+      hitSoundCooldown: 0
+    };
+
+    const torches = [];
+    const pegs = [];
+    const dynamites = [];
+    const particles = [];
+
+    const torchLightsPool = [];
+    for (let i = 0; i < 10; i++) {
+      const pl = new THREE.PointLight(0xff8c24, 0, 11);
+      scene.add(pl);
+      torchLightsPool.push(pl);
+    }
+
+    // =========================================================================
+    // 8. FUNZIONI DI SUPPORTO GIOCO
+    // =========================================================================
+    const toastContainer = document.getElementById('toast-container');
+    function showToast(msg, color = '#fbbf24') {
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.style.borderLeftColor = color;
+      el.textContent = msg;
+      toastContainer.appendChild(el);
+      setTimeout(() => el.remove(), 3000);
+    }
+
+    function getBagCount() {
+      let total = 0;
+      for (const k in state.inventory) total += state.inventory[k];
+      return total;
+    }
+
+    function getBagCap() {
+      return BACKPACKS[state.backpackLvl].cap;
+    }
+
+    function applyEquipmentStats() {
+      const p = PICKAXES[state.pickaxeLvl];
+      pickHeadMat.color.setHex(p.headColor);
+      pickHeadMat.emissive.setHex(p.glow);
+      pickHeadMat.emissiveIntensity = p.glow ? 0.8 : 0;
+
+      const h = HEADLAMPS[state.headlampLvl];
+      headlampLight.distance = h.range;
+      headlampLight.intensity = h.intensity;
+      headlampLight.angle = h.angle;
+
+      document.getElementById('radar-panel').style.display = HELMETS[state.helmetLvl].radar ? 'block' : 'none';
+      document.getElementById('slot-winch').style.display = state.hasWinch ? 'flex' : 'none';
+      updateHUD();
+    }
+
+    function updateHUD() {
+      document.getElementById('hud-money').textContent = `€ ${state.money.toLocaleString('it-IT')}`;
+      const depth = Math.max(0, Math.round(1 - state.pos.y));
+      document.getElementById('hud-depth').textContent = depth <= 1 ? 'Superficie' : `-${depth} m`;
+
+      const bag = getBagCount(), cap = getBagCap();
+      document.getElementById('hud-bag').textContent = `${bag} / ${cap}`;
+      document.getElementById('hud-bag-fill').style.width = `${Math.min(100, (bag / cap) * 100)}%`;
+
+      document.getElementById('equip-mini').innerHTML =
+        `${PICKAXES[state.pickaxeLvl].name}<br>` +
+        `${HEADLAMPS[state.headlampLvl].name}<br>` +
+        `${HELMETS[state.helmetLvl].name}`;
+
+      document.getElementById('hud-bonus').textContent = BLOCK_INFO[state.bonusBlock].name;
+      document.getElementById('slot-torches').textContent = `Torce: ${state.torches}`;
+      document.getElementById('slot-pegs').textContent = `Picchetti: ${state.pegs}`;
+      document.getElementById('slot-dynamite').textContent = `Dinamite: ${state.dynamite}`;
+    }
+
+    function spawnParticles(pos, colorHex, count = 10, speed = 3.5) {
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.7 });
+      const geo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
+      for (let i = 0; i < count; i++) {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.copy(pos).add(new THREE.Vector3(
+          (Math.random() - 0.5) * 0.5,
+          (Math.random() - 0.5) * 0.5,
+          (Math.random() - 0.5) * 0.5
+        ));
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vel: new THREE.Vector3((Math.random()-0.5)*speed, Math.random()*speed*0.9 + 1.2, (Math.random()-0.5)*speed),
+          life: 0.45 + Math.random() * 0.4
+        });
+      }
+    }
+
+    function collectBlock(blockId) {
+      const info = BLOCK_INFO[blockId];
+      if (!info.sellable) return;
+      const bag = getBagCount(), cap = getBagCap();
+      if (bag >= cap) {
+        showToast('Zaino pieno! Torna al Mercato (roccia scartata)', '#ef4444');
+        return;
+      }
+
+      let amount = 1;
+      const luck = HELMETS[state.helmetLvl].luck;
+      if (info.mineral && Math.random() < luck && bag + 1 < cap) {
+        amount = 2;
+        showToast(`Fortuna Casco! +2 ${info.name}`, '#38bdf8');
+      } else if (info.mineral) {
+        showToast(`+1 ${info.name} (€${info.value})`, info.color);
+      }
+
+      state.inventory[blockId] = (state.inventory[blockId] || 0) + amount;
+      updateHUD();
+    }
+
+    // =========================================================================
+    // 9. AZIONI GIOCATORE: TORCE, PICCHETTI, DINAMITE, ARGANO
+    // =========================================================================
+    function placeTorch() {
+      if (state.torches <= 0) { showToast('Torce esaurite! Comprale al Mercato.', '#f87171'); return; }
+      if (!state.target) { showToast('Mira una parete o il pavimento per piazzare la torcia.', '#94a3b8'); return; }
+
+      state.torches--;
+      const { x, y, z, normal } = state.target;
+      const wx = x + 0.5 + normal[0] * 0.46;
+      const wy = y + 0.5 + normal[1] * 0.46;
+      const wz = z + 0.5 + normal[2] * 0.46;
+
+      const tGroup = new THREE.Group();
+      tGroup.position.set(wx, wy, wz);
+      const stick = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.05, 0.45, 6),
+        new THREE.MeshStandardMaterial({ color: 0x78350f })
+      );
+      if (normal[1] === 0) {
+        stick.rotation.z = -normal[0] * 0.45;
+        stick.rotation.x = normal[2] * 0.45;
+      }
+      tGroup.add(stick);
+
+      const flame = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 0.14, 0.11),
+        new THREE.MeshBasicMaterial({ color: 0xffb703 })
+      );
+      flame.position.set(normal[0] * 0.1, 0.24, normal[2] * 0.1);
+      tGroup.add(flame);
+
+      scene.add(tGroup);
+      torches.push({ group: tGroup, flame, pos: new THREE.Vector3(wx, wy + 0.2, wz) });
+      audio.playHit(false, false);
+      updateHUD();
+    }
+
+    function placePeg() {
+      if (state.pegs <= 0) { showToast('Picchetti esauriti! Comprali al Mercato.', '#f87171'); return; }
+      if (!state.target) { showToast('Mira un blocco vicino per piantare il picchetto.', '#94a3b8'); return; }
+
+      state.pegs--;
+      const { x, y, z, normal } = state.target;
+      const wx = x + 0.5 + normal[0] * 0.52;
+      const wy = y + 0.5 + normal[1] * 0.52;
+      const wz = z + 0.5 + normal[2] * 0.52;
+
+      const pGroup = new THREE.Group();
+      pGroup.position.set(wx, wy, wz);
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.1, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.3 })
+      );
+      pGroup.add(bar);
+      const tip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.14, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      tip.position.y = 0.08;
+      pGroup.add(tip);
+
+      scene.add(pGroup);
+      pegs.push({ group: pGroup, pos: new THREE.Vector3(wx, wy, wz) });
+      audio.playHit(true, true);
+      showToast('Picchetto piantato! Avvicinati e premi W/Spazio per salire.', '#38bdf8');
+      updateHUD();
+    }
+
+    function throwDynamite() {
+      if (state.dynamite <= 0) { showToast('Nessuna dinamite! Comprala al Mercato.', '#f87171'); return; }
+      state.dynamite--;
+      updateHUD();
+
+      const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(state.pitch, state.yaw, 0, 'YXZ')).normalize();
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.09, 0.42, 8),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x7f1d1d })
+      );
+      mesh.position.copy(camera.position).addScaledVector(dir, 0.6);
+      scene.add(mesh);
+
+      dynamites.push({
+        mesh,
+        pos: mesh.position.clone(),
+        vel: dir.multiplyScalar(9.5).add(new THREE.Vector3(0, 2.5, 0)),
+        timer: 1.5
+      });
+      audio.playHit(false, false);
+    }
+
+    function explodeDynamite(center) {
+      audio.playExplosion();
+      spawnParticles(center, '#fb923c', 28, 8);
+      spawnParticles(center, '#fef08a', 14, 6);
+
+      const cx = Math.floor(center.x), cy = Math.floor(center.y), cz = Math.floor(center.z);
+      const R = 2;
+      for (let dx = -R; dx <= R; dx++) {
+        for (let dy = -R; dy <= R; dy++) {
+          for (let dz = -R; dz <= R; dz++) {
+            if (dx*dx + dy*dy + dz*dz > 5) continue;
+            const bx = cx + dx, by = cy + dy, bz = cz + dz;
+            const b = world.getBlock(bx, by, bz);
+            if (b === BLOCK.AIR) continue;
+            const info = BLOCK_INFO[b];
+            if (!isFinite(info.hard)) continue;
+            world.setBlock(bx, by, bz, BLOCK.AIR);
+            collectBlock(b);
+          }
+        }
+      }
+      world.updateDirtyChunks();
+    }
+
+    function useWinch() {
+      if (!state.hasWinch) return;
+      state.pos.set(0.5, 1.1, 3.0);
+      state.vel.set(0, 0, 0);
+      audio.playCoin();
+      showToast('Argano attivato: tornato in superficie!', '#38bdf8');
+      updateHUD();
+    }
+
+    // =========================================================================
+    // 10. FISICA E COLLISIONI AABB
+    // =========================================================================
+    const PLAYER_R = 0.31;
+    const PLAYER_H = 1.72;
+
+    function collidesAt(px, py, pz) {
+      const minX = Math.floor(px - PLAYER_R);
+      const maxX = Math.floor(px + PLAYER_R);
+      const minY = Math.floor(py);
+      const maxY = Math.floor(py + PLAYER_H);
+      const minZ = Math.floor(pz - PLAYER_R);
+      const maxZ = Math.floor(pz + PLAYER_R);
+
+      for (let y = minY; y <= maxY; y++) {
+        for (let z = minZ; z <= maxZ; z++) {
+          for (let x = minX; x <= maxX; x++) {
+            if (world.getBlock(x, y, z) !== BLOCK.AIR) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function isNearPeg(pos) {
+      for (const p of pegs) {
+        const dx = pos.x - p.pos.x;
+        const dz = pos.z - p.pos.z;
+        const dy = pos.y + 0.8 - p.pos.y;
+        if (dx*dx + dz*dz < 0.85 && Math.abs(dy) < 1.35) return true;
+      }
+      return false;
+    }
+
+    // =========================================================================
+    // 11. MERCATO & NEGOZIO UI
+    // =========================================================================
+    const marketModal = document.getElementById('market-modal');
+
+    function getUnitPrice(blockId) {
+      let val = BLOCK_INFO[blockId].value;
+      if (blockId === state.bonusBlock) val = Math.round(val * 1.35);
+      return val;
+    }
+
+    function renderMarket() {
+      document.getElementById('mkt-money').textContent = `€ ${state.money.toLocaleString('it-IT')}`;
+      document.getElementById('mkt-bonus').textContent = BLOCK_INFO[state.bonusBlock].name;
+
+      const sellList = document.getElementById('sell-list');
+      sellList.innerHTML = '';
+      let totalSell = 0;
+      let hasItems = false;
+
+      for (const idStr of Object.keys(state.inventory)) {
+        const id = Number(idStr);
+        const qty = state.inventory[id];
+        if (!qty || qty <= 0) continue;
+        hasItems = true;
+        const info = BLOCK_INFO[id];
+        const unit = getUnitPrice(id);
+        const sub = unit * qty;
+        totalSell += sub;
+
+        const card = document.createElement('div');
+        card.className = 'item-card';
+        card.innerHTML = `
+          <div class="item-card-top">
+            <span><span class="color-dot" style="background:${info.color}"></span><b>${info.name}</b></span>
+            <span>x${qty}</span>
+          </div>
+          <div style="font-size:12px; color:#94a3b8;">
+            €${unit} cad. ${id === state.bonusBlock ? '<b style="color:#f472b6">(+35%!)</b>' : ''} &bull; Tot: <b style="color:#fbbf24">€${sub}</b>
+          </div>
+          <button class="btn btn-green" style="padding:7px 10px; font-size:13px;">Vendi (€${sub})</button>
+        `;
+        card.querySelector('button').onclick = () => {
+          state.money += sub;
+          delete state.inventory[id];
+          audio.playCoin();
+          updateHUD();
+          renderMarket();
+        };
+        sellList.appendChild(card);
+      }
+
+      document.getElementById('sell-empty-msg').textContent = hasItems
+        ? 'Suggerimento: i minerali più profondi valgono molto di più!'
+        : 'Il tuo zaino è vuoto. Scendi in miniera a scavare!';
+      const btnSellAll = document.getElementById('btn-sell-all');
+      btnSellAll.textContent = `Vendi Tutto (+ €${totalSell.toLocaleString('it-IT')})`;
+      btnSellAll.disabled = !hasItems;
+
+      const shopGrid = document.getElementById('shop-grid');
+      shopGrid.innerHTML = '';
+
+      const addShopCard = (cat, title, desc, cost, owned, action) => {
+        const card = document.createElement('div');
+        card.className = 'item-card';
+        card.innerHTML = `
+          <div>
+            <div class="shop-cat">${cat}</div>
+            <div class="shop-title">${title}</div>
+            <div class="shop-desc">${desc}</div>
+          </div>
+          <button class="btn ${owned ? 'btn-ghost' : 'btn-blue'}" style="padding:8px 12px; font-size:13px;">
+            ${owned ? 'Massimo Livello' : `Compra — €${cost.toLocaleString('it-IT')}`}
+          </button>
+        `;
+        const btn = card.querySelector('button');
+        btn.disabled = owned || state.money < cost;
+        btn.onclick = () => {
+          if (state.money < cost || owned) return;
+          state.money -= cost;
+          action();
+          audio.playCoin();
+          applyEquipmentStats();
+          renderMarket();
+        };
+        shopGrid.appendChild(card);
+      };
+
+      if (state.pickaxeLvl < PICKAXES.length - 1) {
+        const next = PICKAXES[state.pickaxeLvl + 1];
+        addShopCard('Piccone', next.name, next.desc, next.cost, false, () => state.pickaxeLvl++);
+      } else {
+        addShopCard('Piccone', PICKAXES[state.pickaxeLvl].name, 'Livello massimo raggiunto!', 0, true, () => {});
+      }
+
+      if (state.headlampLvl < HEADLAMPS.length - 1) {
+        const next = HEADLAMPS[state.headlampLvl + 1];
+        addShopCard('Frontalino', next.name, next.desc, next.cost, false, () => state.headlampLvl++);
+      } else {
+        addShopCard('Frontalino', HEADLAMPS[state.headlampLvl].name, 'Livello massimo raggiunto!', 0, true, () => {});
+      }
+
+      if (state.helmetLvl < HELMETS.length - 1) {
+        const next = HELMETS[state.helmetLvl + 1];
+        addShopCard('Casco Minatore', next.name, next.desc, next.cost, false, () => state.helmetLvl++);
+      } else {
+        addShopCard('Casco Minatore', HELMETS[state.helmetLvl].name, 'Livello massimo raggiunto!', 0, true, () => {});
+      }
+
+      if (state.backpackLvl < BACKPACKS.length - 1) {
+        const next = BACKPACKS[state.backpackLvl + 1];
+        addShopCard('Zaino', next.name, next.desc, next.cost, false, () => state.backpackLvl++);
+      } else {
+        addShopCard('Zaino', BACKPACKS[state.backpackLvl].name, 'Livello massimo raggiunto!', 0, true, () => {});
+      }
+
+      addShopCard('Illuminazione', 'Torce da Miniera (x5)', 'Premi [T] per piazzare luci calde sulle pareti.', 25, false, () => { state.torches += 5; });
+      addShopCard('Scalata', 'Picchetti da Roccia (x5)', 'Premi [Q] per piantare appigli e risalire dai pozzi.', 35, false, () => { state.pegs += 5; });
+      addShopCard('Esplosivi', 'Cariche Dinamite (x3)', 'Premi [G] per far esplodere un cratere nella roccia.', 140, false, () => { state.dynamite += 3; });
+
+      addShopCard('Accessorio', 'Stivali Propulsori', 'Permettono il Doppio Salto in aria!', 520, state.hasJetBoots, () => { state.hasJetBoots = true; });
+      addShopCard('Accessorio', 'Argano di Risalita', 'Premi [R] ovunque per tornare subito in superficie.', 240, state.hasWinch, () => { state.hasWinch = true; });
+    }
+
+    document.getElementById('btn-sell-all').onclick = () => {
+      let gained = 0;
+      for (const idStr of Object.keys(state.inventory)) {
+        const id = Number(idStr);
+        gained += getUnitPrice(id) * state.inventory[id];
+      }
+      if (gained <= 0) return;
+      state.money += gained;
+      state.inventory = {};
+      state.bonusBlock = BONUS_CANDIDATES[Math.floor(Math.random() * BONUS_CANDIDATES.length)];
+      audio.playCoin();
+      showToast(`Venduto tutto per €${gained.toLocaleString('it-IT')}!`, '#34d399');
+      updateHUD();
+      renderMarket();
+    };
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        document.getElementById('tab-sell').style.display = tab === 'sell' ? 'block' : 'none';
+        document.getElementById('tab-shop').style.display = tab === 'shop' ? 'block' : 'none';
+      };
+    });
+
+    function openMarket() {
+      state.marketOpen = true;
+      state.mining = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+      renderMarket();
+      marketModal.style.display = 'flex';
+    }
+
+    function closeMarket() {
+      state.marketOpen = false;
+      marketModal.style.display = 'none';
+      renderer.domElement.requestPointerLock();
+    }
+    document.getElementById('btn-close-market').onclick = closeMarket;
+
+    // =========================================================================
+    // 12. INPUT CONTROLLI
+    // =========================================================================
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (!state.playing || state.marketOpen) return;
+
+      if (e.code === 'KeyE') {
+        if (state.pos.distanceTo(camp.marketPos) < 4.5) openMarket();
+      } else if (e.code === 'KeyT') {
+        placeTorch();
+      } else if (e.code === 'KeyQ') {
+        placePeg();
+      } else if (e.code === 'KeyG') {
+        throwDynamite();
+      } else if (e.code === 'KeyR') {
+        useWinch();
+      } else if (e.code === 'KeyM') {
+        audio.muted = !audio.muted;
+        document.getElementById('hud-audio').textContent = audio.muted ? 'OFF' : 'ON';
+      } else if (e.code === 'Space') {
+        if (state.onGround || isNearPeg(state.pos)) {
+          state.vel.y = 8.4;
+          state.onGround = false;
+        } else if (state.hasJetBoots && state.jumpsLeft > 0) {
+          state.vel.y = 8.8;
+          state.jumpsLeft--;
+          spawnParticles(state.pos, '#38bdf8', 6, 2.5);
+        }
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    window.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement !== renderer.domElement) return;
+      const sens = 0.0021;
+      state.yaw -= e.movementX * sens;
+      state.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, state.pitch - e.movementY * sens));
+    });
+
+    renderer.domElement.addEventListener('mousedown', (e) => {
+      if (document.pointerLockElement !== renderer.domElement) {
+        if (state.playing && !state.marketOpen) renderer.domElement.requestPointerLock();
+        return;
+      }
+      if (e.button === 0) state.mining = true;
+      if (e.button === 2) placeTorch();
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) { state.mining = false; state.mineProgress = 0; }
+    });
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    document.addEventListener('pointerlockchange', () => {
+      const locked = document.pointerLockElement === renderer.domElement;
+      document.getElementById('crosshair').style.display = locked ? 'block' : 'none';
+      if (!locked && state.playing && !state.marketOpen) {
+        state.mining = false;
+        document.getElementById('pause-screen').style.display = 'flex';
+      } else {
+        document.getElementById('pause-screen').style.display = 'none';
+      }
+    });
+
+    document.getElementById('btn-start').onclick = () => {
+      audio.init();
+      const q = document.getElementById('quality-select').value;
+      if (q === 'medium') {
+        renderer.shadowMap.enabled = false;
+        renderer.setPixelRatio(1);
+      }
+      document.getElementById('start-screen').style.display = 'none';
+      document.getElementById('hud').style.display = 'block';
+      state.playing = true;
+      applyEquipmentStats();
+      renderer.domElement.requestPointerLock();
+      showToast('Avanza nella grotta per scavare, dietro di te c\'è il Mercato!', '#fde68a');
+    };
+
+    document.getElementById('btn-resume').onclick = () => {
+      audio.init();
+      renderer.domElement.requestPointerLock();
+    };
+    document.getElementById('btn-unstuck').onclick = () => {
+      state.pos.set(0.5, 1.05, 4.0);
+      state.vel.set(0, 0, 0);
+      renderer.domElement.requestPointerLock();
+    };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 13. RADAR MINERALI RARI (CASCO LIV. 3)
+    // =========================================================================
+    let radarTimer = 0;
+    function updateRadar(dt) {
+      if (!HELMETS[state.helmetLvl].radar) return;
+      radarTimer += dt;
+      if (radarTimer < 0.6) return;
+      radarTimer = 0;
+
+      const px = Math.floor(state.pos.x), py = Math.floor(state.pos.y), pz = Math.floor(state.pos.z);
+      const found = [];
+      const R = 14;
+      for (let dy = -R; dy <= R; dy += 2) {
+        for (let dz = -R; dz <= R; dz += 2) {
+          for (let dx = -R; dx <= R; dx += 2) {
+            const b = world.getBlock(px + dx, py + dy, pz + dz);
+            if (b !== BLOCK.AIR && BLOCK_INFO[b].rare) {
+              const dist = Math.hypot(dx, dy, dz);
+              found.push({ name: BLOCK_INFO[b].name, color: BLOCK_INFO[b].color, dist: Math.round(dist), dy });
+            }
+          }
+        }
+      }
+      found.sort((a, b) => a.dist - b.dist);
+      const list = document.getElementById('radar-list');
+      if (found.length === 0) {
+        list.textContent = 'Nessun minerale raro nel raggio di 14m.';
+      } else {
+        list.innerHTML = found.slice(0, 4).map(f =>
+          `<div><span style="color:${f.color}">■</span> <b>${f.name}</b> — ${f.dist}m (${f.dy > 1 ? 'sopra' : f.dy < -1 ? 'sotto' : 'livello'})</div>`
+        ).join('');
+      }
+    }
+
+    // =========================================================================
+    // 14. LOOP PRINCIPALE DI GIOCO
+    // =========================================================================
+    let lastTime = performance.now();
+    const skyColor = new THREE.Color(0x87ceeb);
+    const caveColor = new THREE.Color(0x05070c);
+    const curBg = new THREE.Color();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      camp.displayGem.rotation.y += dt * 1.4;
+      camp.displayGem.position.y = 1.5 + Math.sin(now * 0.003) * 0.08;
+      camp.npc.position.y = Math.sin(now * 0.0025) * 0.03;
+
+      if (state.playing && !state.marketOpen && document.pointerLockElement === renderer.domElement) {
+        const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+        const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+        const move = new THREE.Vector3();
+        if (keys['KeyW'] || keys['ArrowUp']) move.add(forward);
+        if (keys['KeyS'] || keys['ArrowDown']) move.sub(forward);
+        if (keys['KeyD'] || keys['ArrowRight']) move.add(right);
+        if (keys['KeyA'] || keys['ArrowLeft']) move.sub(right);
+        if (move.lengthSq() > 0) move.normalize();
+
+        const speed = 5.4;
+        state.vel.x = move.x * speed;
+        state.vel.z = move.z * speed;
+
+        const climbing = isNearPeg(state.pos) && (keys['KeyW'] || keys['Space']);
+        if (climbing) {
+          state.vel.y = 4.6;
+        } else {
+          state.vel.y -= 21.5 * dt;
+        }
+
+        const nx = state.pos.x + state.vel.x * dt;
+        if (!collidesAt(nx, state.pos.y, state.pos.z)) state.pos.x = nx;
+
+        const nz = state.pos.z + state.vel.z * dt;
+        if (!collidesAt(state.pos.x, state.pos.y, nz)) state.pos.z = nz;
+
+        const ny = state.pos.y + state.vel.y * dt;
+        if (!collidesAt(state.pos.x, ny, state.pos.z)) {
+          state.pos.y = ny;
+          state.onGround = false;
+        } else {
+          if (state.vel.y < 0) {
+            state.onGround = true;
+            state.jumpsLeft = state.hasJetBoots ? 1 : 0;
+          }
+          state.vel.y = 0;
+        }
+
+        if (state.onGround && move.lengthSq() > 0.1) {
+          state.stepTimer += dt;
+          if (state.stepTimer > 0.38) { state.stepTimer = 0; audio.playStep(); }
+        }
+
+        const bobY = (state.onGround && move.lengthSq() > 0.1) ? Math.sin(now * 0.011) * 0.045 : 0;
+        camera.position.set(state.pos.x, state.pos.y + 1.54 + bobY, state.pos.z);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = state.yaw;
+        camera.rotation.x = state.pitch;
+
+        const nearMarket = state.pos.distanceTo(camp.marketPos) < 4.5;
+        document.getElementById('interact-prompt').style.display = nearMarket ? 'block' : 'none';
+
+        const aimDir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation).normalize();
+        const hit = world.raycast(camera.position, aimDir, 4.6);
+        state.target = hit;
+
+        const targetPanel = document.getElementById('target-info');
+        const progBg = document.getElementById('mine-progress-bg');
+        const progFill = document.getElementById('mine-progress-fill');
+
+        if (hit) {
+          const info = BLOCK_INFO[hit.block];
+          highlightBox.visible = true;
+          highlightBox.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+
+          targetPanel.style.display = 'block';
+          document.getElementById('target-name').textContent = info.name;
+          document.getElementById('target-name').style.color = info.color || '#fff';
+          document.getElementById('target-sub').textContent = !isFinite(info.hard)
+            ? 'Indistruttibile'
+            : (info.sellable ? `Valore: €${getUnitPrice(hit.block)}` : 'Decorazione');
+
+          const key = `${hit.x},${hit.y},${hit.z}`;
+          if (state.mining && isFinite(info.hard)) {
+            if (state.mineTargetKey !== key) {
+              state.mineTargetKey = key;
+              state.mineProgress = 0;
+            }
+            const totalSpeed = PICKAXES[state.pickaxeLvl].speed * HELMETS[state.helmetLvl].bonusSpeed;
+            state.mineProgress += (dt * totalSpeed) / info.hard;
+
+            progBg.style.display = 'block';
+            progFill.style.width = `${Math.min(100, state.mineProgress * 100)}%`;
+
+            crackBox.visible = true;
+            crackBox.position.copy(highlightBox.position);
+            crackMat.opacity = Math.min(0.92, 0.15 + state.mineProgress * 0.8);
+
+            state.swingPhase += dt * 14;
+            state.hitSoundCooldown -= dt;
+            if (state.hitSoundCooldown <= 0) {
+              state.hitSoundCooldown = 0.24;
+              audio.playHit(info.hard > 1.4, !!info.mineral);
+              spawnParticles(
+                new THREE.Vector3(hit.x + 0.5 + hit.normal[0]*0.55, hit.y + 0.5 + hit.normal[1]*0.55, hit.z + 0.5 + hit.normal[2]*0.55),
+                info.color, 3, 2.2
+              );
+            }
+
+            if (state.mineProgress >= 1.0) {
+              world.setBlock(hit.x, hit.y, hit.z, BLOCK.AIR);
+              world.updateDirtyChunks();
+              audio.playBreak(info);
+              spawnParticles(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5), info.color, 12, 4.0);
+              collectBlock(hit.block);
+              state.mineProgress = 0;
+              state.mineTargetKey = null;
+            }
+          } else {
+            state.mineProgress = 0;
+            progBg.style.display = 'none';
+            crackBox.visible = false;
+          }
+        } else {
+          highlightBox.visible = false;
+          crackBox.visible = false;
+          targetPanel.style.display = 'none';
+          state.mineProgress = 0;
+        }
+
+        if (state.mining && hit) {
+          pickGroup.rotation.x = 0.25 - Math.abs(Math.sin(state.swingPhase)) * 0.85;
+          pickGroup.position.z = -0.52 - Math.abs(Math.sin(state.swingPhase)) * 0.08;
+        } else {
+          pickGroup.rotation.x += (0.25 - pickGroup.rotation.x) * 12 * dt;
+          pickGroup.position.z += (-0.52 - pickGroup.position.z) * 12 * dt;
+          pickGroup.position.y = -0.32 + Math.sin(now * 0.004) * 0.008;
+        }
+
+        const depth = Math.max(0, Math.round(1 - state.pos.y));
+        document.getElementById('hud-depth').textContent = depth <= 1 ? 'Superficie' : `-${depth} m`;
+
+        updateRadar(dt);
+      }
+
+      const caveFactor = Math.max(0, Math.min(1, (-state.pos.y - 1.5) / 9.0));
+      curBg.copy(skyColor).lerp(caveColor, caveFactor);
+      scene.background.copy(curBg);
+      scene.fog.color.copy(curBg);
+      scene.fog.density = 0.007 + caveFactor * 0.032;
+      sunLight.intensity = 1.35 * (1 - caveFactor * 0.96);
+      hemiLight.intensity = 0.72 * (1 - caveFactor * 0.86) + 0.07;
+
+      if (torches.length > 0) {
+        const sorted = torches.slice().sort((a, b) => a.pos.distanceToSquared(camera.position) - b.pos.distanceToSquared(camera.position));
+        for (let i = 0; i < torchLightsPool.length; i++) {
+          if (i < sorted.length && sorted[i].pos.distanceToSquared(camera.position) < 900) {
+            torchLightsPool[i].position.copy(sorted[i].pos);
+            torchLightsPool[i].intensity = 1.45 + Math.sin(now * 0.015 + i * 2) * 0.18;
+          } else {
+            torchLightsPool[i].intensity = 0;
+          }
+        }
+        for (const t of torches) {
+          t.flame.scale.setScalar(0.9 + Math.sin(now * 0.02 + t.pos.x) * 0.18);
+        }
+      }
+
+      for (let i = dynamites.length - 1; i >= 0; i--) {
+        const d = dynamites[i];
+        d.timer -= dt;
+        d.vel.y -= 18 * dt;
+        const np = d.pos.clone().addScaledVector(d.vel, dt);
+        if (world.getBlock(Math.floor(np.x), Math.floor(np.y), Math.floor(np.z)) !== BLOCK.AIR) {
+          d.vel.multiplyScalar(-0.35);
+        } else {
+          d.pos.copy(np);
+        }
+        d.mesh.position.copy(d.pos);
+        d.mesh.rotation.x += dt * 8;
+        if (d.timer <= 0) {
+          scene.remove(d.mesh);
+          explodeDynamite(d.pos);
+          dynamites.splice(i, 1);
+        }
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        p.vel.y -= 14 * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+        p.mesh.rotation.x += dt * 6;
+        p.mesh.rotation.y += dt * 5;
+        p.mesh.scale.setScalar(Math.max(0.01, p.life * 1.4));
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          particles.splice(i, 1);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  })();
+  </script>
+</body>
+</html>
